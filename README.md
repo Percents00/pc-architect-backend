@@ -1,6 +1,6 @@
 # PC ARCHITECT — Backend
 
-Django 5.2, Python 3.14, PostgreSQL 18. API каталога, регистрации, токенов и приватных сборок. Модели и миграции БД находятся в этом репозитории.
+FastAPI, Python 3.14, PostgreSQL 18. API каталога, проверки совместимости, регистрации, токенов, приватных сборок и админ-панели. Схема БД и начальные данные находятся в этом репозитории.
 
 ## Репозитории проекта
 
@@ -9,63 +9,101 @@ Django 5.2, Python 3.14, PostgreSQL 18. API каталога, регистрац
 
 ## Подготовка
 
-Разместите репозитории рядом:
+Разместите репозитории рядом.
 
 ```text
 PC_ARCHITECT/
-  frontend/
-  backend/
-  documentation/
+  pc-architect-frontend/
+  pc-architect-backend/
+    compose.yaml
+    .env.example
+  pc-architect-docs/
 ```
 
-Перед созданием окружения проверьте `python --version`: команда должна запускать Python 3.14, на котором проверен проект. При установке Python добавьте его в PATH. Если команда запускает другую версию, укажите полный путь к нужному `python.exe`. Само расположение папки установки значения не имеет.
+Для совместного запуска настройте `.env` рядом с [compose.yaml](compose.yaml) и выполните `docker compose up --build -d` из `pc-architect-backend`. Сайт будет доступен на [http://127.0.0.1:8080/](http://127.0.0.1:8080/). Подготовка `.env` описана в [инструкции установки](https://github.com/Percents00/pc-architect-docs/blob/main/database.md#первая-установка). Дальнейшие команды нужны для запуска бэкенда отдельно.
 
-Из папки `backend`, при работающем PostgreSQL:
+Перед созданием окружения проверьте `python --version`. Команда должна запускать Python 3.14. Если установлено несколько версий, укажите полный путь к нужному `python.exe`.
+
+Запустите PostgreSQL 18. В папке `pc-architect-backend` откройте PowerShell и подготовьте окружение и пустую БД.
 
 ```powershell
 python --version
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-$pgPassword = Read-Host "Пароль PostgreSQL" -AsSecureString
-$env:PGPASSWORD = [System.Net.NetworkCredential]::new("", $pgPassword).Password
+
+$pgBin = 'C:\Program Files\PostgreSQL\18\bin'
+$pgPassword = Read-Host 'Пароль PostgreSQL' -AsSecureString
+$env:PGPASSWORD = [System.Net.NetworkCredential]::new('', $pgPassword).Password
 Remove-Variable pgPassword
-& "C:\Program Files\PostgreSQL\18\bin\createdb.exe" -U postgres -h 127.0.0.1 -p 5432 -E UTF8 pc_architect
-.\.venv\Scripts\python.exe manage.py migrate
-.\.venv\Scripts\python.exe manage.py seed_catalog
-.\.venv\Scripts\python.exe manage.py runserver
+& "$pgBin\createdb.exe" -U postgres -h 127.0.0.1 -p 5432 -E UTF8 pc_architect
+if ($LASTEXITCODE -ne 0) { throw 'Не удалось создать базу pc_architect' }
+foreach ($file in (Get-ChildItem .\sql\*.sql | Sort-Object Name)) {
+    & "$pgBin\psql.exe" -X -v ON_ERROR_STOP=1 -U postgres -h 127.0.0.1 -p 5432 -d pc_architect -f $file.FullName
+    if ($LASTEXITCODE -ne 0) { throw $file.Name }
+}
 ```
 
-Готовое окружение не создавайте повторно; существующую БД повторно создавать не нужно. При другой папке установки PostgreSQL измените путь к его программе. Откройте `http://127.0.0.1:8000/`. Остановка — `Ctrl+C`.
+Готовое окружение повторно создавать не нужно. Если база существует, пропустите `createdb` и проверку его результата. SQL-файлы выполняйте только для пустой БД. При другой папке установки PostgreSQL измените `$pgBin`.
+
+Для первого запуска выполните команды из следующего раздела в том же окне PowerShell.
 
 ## Следующий запуск
 
-В папке `backend` задайте пароль в новом терминале:
+Запустите PostgreSQL. В папке `pc-architect-backend` задайте пароль в новом терминале и запустите FastAPI.
 
 ```powershell
-$pgPassword = Read-Host "Пароль PostgreSQL" -AsSecureString
-$env:PGPASSWORD = [System.Net.NetworkCredential]::new("", $pgPassword).Password
-Remove-Variable pgPassword
-.\.venv\Scripts\python.exe manage.py runserver
+if (-not $env:PGPASSWORD) {
+    $pgPassword = Read-Host 'Пароль PostgreSQL' -AsSecureString
+    $env:PGPASSWORD = [System.Net.NetworkCredential]::new('', $pgPassword).Password
+    Remove-Variable pgPassword
+}
+$env:DATABASE_URL = 'postgresql://postgres@127.0.0.1:5432/pc_architect'
+if (-not $env:APP_SECRET_KEY) {
+    $env:APP_SECRET_KEY = .\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_hex(32))"
+}
+.\.venv\Scripts\python.exe -m uvicorn app.main:app
 ```
 
-Стандартное подключение: `127.0.0.1:5432`, пользователь `postgres`, база `pc_architect`. Для другого подключения задайте `PGHOST`, `PGPORT`, `PGUSER`, `PGDATABASE`. `.env` автоматически не читается.
+Стандартное подключение в этом примере — `127.0.0.1:5432`, пользователь `postgres`, база `pc_architect`. При прямом запуске Uvicorn переменные берутся из текущего окружения. Чтобы сохранять сеансы между запусками, задавайте один и тот же `APP_SECRET_KEY` длиной от 32 байт.
 
-По умолчанию Django ищет соседнюю папку `frontend`; также распознаются `pc-architect-frontend` и имя распакованного архива `pc-architect-frontend-main`. Другой путь можно указать перед запуском:
-
-```powershell
-$env:FRONTEND_DIR = "D:\путь\к\фронтенду"
-```
-
-Без фронтенда API, миграции и заполнение каталога работают отдельно; главная страница сообщает об отсутствии интерфейса. CORS для совместного запуска не требуется: страницу и API раздаёт Django.
+Откройте [проверку БД](http://127.0.0.1:8000/api/health/) или [схему OpenAPI](http://127.0.0.1:8000/api/openapi.json). Интерфейс запускается в другом терминале по [инструкции фронтенда](https://github.com/Percents00/pc-architect-frontend/blob/main/README.md#разработка). Остановка — `Ctrl+C`.
 
 ## Данные и проверки
 
-`core/fixtures/components.json` — начальный каталог из 7 категорий и 21 компонента. `seed_catalog` добавляет отсутствующие записи и не перезаписывает существующие.
+`sql/` содержит схему PostgreSQL, начальный каталог из 8 категорий и 87 моделей с ценами, а также два примера рекламных объявлений. Права администратора выдаются [по email](#админ-панель-и-реклама). При отдельном запуске используйте `.\.venv\Scripts\python.exe -m app.make_admin admin@example.com` с настроенным подключением к БД.
+
+Для проверки API укажите в `TEST_DATABASE_URL` адрес тестовой PostgreSQL. Роль должна иметь право создавать схемы. Тесты создают отдельную схему и удаляют её после проверки.
 
 ```powershell
-.\.venv\Scripts\python.exe manage.py check
+.\.venv\Scripts\python.exe -m pip install httpx
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-После изменения моделей создайте миграции через `makemigrations`, затем примените `migrate`.
+Не включайте в репозиторий `.venv` и `.env`. Общая документация находится в [pc-architect-docs](https://github.com/Percents00/pc-architect-docs/blob/main/README.md).
 
-Не включайте в репозиторий `.venv`, `.env` и `.django-secret-key` — они исключены через `.gitignore`. Общая документация находится в репозитории [pc-architect-docs](https://github.com/Percents00/pc-architect-docs).
+## Цены и источники
+
+В `component_prices` хранятся цена в рублях, адрес предложения и дата проверки. В сохранённых сборках отображаются цены текущего каталога. Доставка и сборка в сумму не входят. Часть начальных цен получена по снимкам страниц магазинов. Наличие и итоговую стоимость уточняйте у продавца.
+
+Для сверки предложений [Регарда](https://www.regard.ru/catalog/brand/palit) выполните `docker compose exec backend python -m app.refresh_prices` из `pc-architect-backend`. Команда показывает изменения. Параметр `--apply` записывает цены доступных товаров при точном совпадении адреса предложения. Цены других магазинов можно изменить в админ-панели.
+
+Для проверки по сохранённым страницам поместите свежие HTML-файлы с разметкой JSON-LD в папку `offers`. Датой проверки при записи будет день запуска команды.
+
+```powershell
+$OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+Get-Content -Raw -Encoding UTF8 ./offers/*.html | docker compose exec -T backend python -m app.refresh_prices --stdin
+```
+
+Источники характеристик — карточки товаров и справочники [NVIDIA](https://www.nvidia.com/en-us/geforce/graphics-cards/compare/), [Sapphire](https://www.sapphiretech.com/en/consumer/pulse-radeon-rx-9070-xt-16g-gddr6) и [Intel](https://www.intel.com/content/www/us/en/products/sku/134587/intel-core-i512400f-processor-18m-cache-up-to-4-40-ghz/specifications.html).
+
+## Админ-панель и реклама
+
+Зарегистрируйте пользователя на сайте. Выполните команду из папки `pc-architect-backend` и подставьте email его учётной записи.
+
+```powershell
+docker compose exec backend python -m app.make_admin admin@example.com
+```
+
+Обновите страницу и откройте [«Управление»](http://127.0.0.1:8080/#/admin). Администратор редактирует каталог и цены, блокирует пользователей, просматривает и удаляет сборки, размещает рекламу сторонних сервисов.
+
+В разделе «Реклама» нажмите «Добавить баннер». Укажите заголовок и HTTPS-ссылку на сайт рекламодателя. Описание и изображение необязательны. Поддерживаются PNG, JPEG и WebP до 2 МБ. Флажок «Показывать на сайте» включает показ в конфигураторе и каталоге.

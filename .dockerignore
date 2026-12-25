@@ -1,0 +1,8 @@
+__pycache__/
+.venv/
+*.pyc
+.env
+.env.*
+.git
+.test-deps/
+.pg-test-*/

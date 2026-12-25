@@ -1,5 +1,12 @@
+.env
+.env.*
+!.env.example
+.django-secret-key
 .venv*/
+.test-deps/
+.pg-test-*/
 __pycache__/
 *.py[cod]
-.env
-.django-secret-key
+node_modules/
+*.log
+.DS_Store
