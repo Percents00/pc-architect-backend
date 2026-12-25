@@ -129,6 +129,18 @@ def set_status(user_id: UUID, body: UserStatus, db: Database):
     return body
 
 
+@router.post("/users/{user_id}/make-admin/", status_code=204)
+def make_admin(user_id: UUID, db: Database):
+    with db.transaction():
+        user = db.execute("SELECT is_active FROM users WHERE id=%s FOR UPDATE", (user_id,)).fetchone()
+        if not user:
+            raise not_found("Пользователь не найден.")
+        if not user["is_active"]:
+            raise ApiError(409, "USER_INACTIVE", "Сначала разблокируйте пользователя.")
+        db.execute("UPDATE users SET is_staff=true WHERE id=%s AND NOT is_staff", (user_id,))
+    return Response(status_code=204)
+
+
 @router.get("/builds/")
 def builds(db: Database):
     rows = db.execute("SELECT b.*, u.username FROM pc_builds b JOIN users u ON u.id=b.user_id "

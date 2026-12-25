@@ -147,6 +147,40 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(self.send("DELETE", "/api/admin/builds/" + build["id"] + "/", token=token).status_code, 204)
         self.assertEqual(self.send("DELETE", ssd_path, token=token).status_code, 204)
 
+    def test_admin_can_grant_staff_to_active_user(self):
+        admin = self.account().json()
+        admin_token = admin["access_token"]
+        self.make_staff(admin["user"]["id"])
+        with TestClient(app) as other:
+            member = self.account(other).json()
+            member_token = member["access_token"]
+            user_path = f"/api/admin/users/{member['user']['id']}/"
+            grant = user_path + "make-admin/"
+
+            self.assertEqual(self.send("POST", grant).status_code, 401)
+            self.assertEqual(self.send("POST", grant, client=other, token=member_token).json()["code"], "STAFF_ONLY")
+            missing_csrf = self.client.post(grant, headers={"Authorization": f"Bearer {admin_token}"})
+            self.assertEqual(missing_csrf.json()["code"], "CSRF_FAILED")
+            absent = self.send("POST", f"/api/admin/users/{uuid4()}/make-admin/", token=admin_token)
+            self.assertEqual(absent.status_code, 404)
+
+            self.assertEqual(self.send("PATCH", user_path, {"is_active": False}, token=admin_token).status_code, 200)
+            blocked = self.send("POST", grant, token=admin_token)
+            self.assertEqual(blocked.status_code, 409)
+            self.assertEqual(blocked.json()["code"], "USER_INACTIVE")
+            self.assertEqual(self.send("PATCH", user_path, {"is_active": True}, token=admin_token).status_code, 200)
+
+            self.assertEqual(self.send("POST", grant, token=admin_token).status_code, 204)
+            self.assertEqual(self.send("POST", grant, token=admin_token).status_code, 204)
+            self.assertEqual(self.send("PATCH", user_path, {"is_active": False}, token=admin_token).status_code, 403)
+            login = self.send("POST", "/api/auth/login/", {
+                "email": member["user"]["email"], "password": PASSWORD,
+            }, client=other)
+            self.assertEqual(login.status_code, 200)
+            self.assertTrue(login.json()["user"]["is_staff"])
+            access = login.json()["access_token"]
+            self.assertEqual(self.send("GET", "/api/admin/users/", client=other, token=access).status_code, 200)
+
     def test_guest_catalog_and_compatibility(self):
         self.assertEqual(self.client.get("/api/health/").status_code, 200)
         categories = self.client.get("/api/categories/").json()["items"]
